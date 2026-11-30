@@ -19,8 +19,13 @@ test('discoverModels reads label, description, default and hidden from LiteLLM m
     ],
   )
   assert.deepEqual(found.models, [
-    { id: 'a', label: 'Fast', description: 'Quick edits' },
     { id: 'b', label: 'Best', description: '' },
+    { id: 'a', label: 'Fast', description: 'Quick edits' },
   ])
   assert.equal(found.defaultId, 'b')
+})
+
+test('discoverModels drops models the key allows but LiteLLM no longer serves', () => {
+  const found = discoverModels([{ id: 'retired' }, { id: 'live' }], [{ model_name: 'live', model_info: { mode: 'chat' } }])
+  assert.deepEqual(found.models.map((m) => m.id), ['live'])
 })
