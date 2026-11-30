@@ -91,7 +91,8 @@ const NOT_CHAT = /embed|rerank|whisper|tts|image|vision-only/i
 const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 
 /**
- * Builds the picker list from an OpenAI-style /models listing, enriched by LiteLLM's /model/info when available.
+ * Builds the picker list from an OpenAI-style /models listing, enriched by LiteLLM's /model/info when available. The default comes first.
+ * LiteLLM's /models lists every name a key allows, even retired ones, so only models that /model/info knows are kept.
  * In LiteLLM, add `model_info: { ouroboros: { label, description, default: true, hidden: true } }` to a model to control how it appears.
  */
 export function discoverModels(listed: Listed[], described: Described[] = []): { models: ModelInfo[]; defaultId?: string } {
@@ -99,6 +100,7 @@ export function discoverModels(listed: Listed[], described: Described[] = []): {
   const found: ModelInfo[] = []
   let defaultId: string | undefined
   for (const m of listed) {
+    if (info.size && !info.has(m.id)) continue
     const meta = info.get(m.id)
     const mode = m.mode ?? meta?.mode
     if (mode ? mode !== 'chat' : NOT_CHAT.test(m.id)) continue
@@ -107,11 +109,13 @@ export function discoverModels(listed: Listed[], described: Described[] = []): {
     found.push({ id: m.id, label: text(extra?.label) || m.id, description: text(extra?.description) })
     if (extra?.default === true) defaultId ??= m.id
   }
+  found.sort((a, b) => Number(b.id === defaultId) - Number(a.id === defaultId))
   return { models: found, defaultId }
 }
 
 const fromEnv = models.length > 0
 let discoveredDefault: string | undefined
+let described: Described[] = []
 
 async function getJson<T>(url: string): Promise<T> {
   const res = await fetch(url, { headers: { authorization: `Bearer ${config.ai.apiKey}` }, signal: AbortSignal.timeout(10_000) })
@@ -124,8 +128,8 @@ export async function loadModels() {
   if (fromEnv) return
   try {
     const listed = await getJson<{ data?: Listed[] }>(`${config.ai.baseUrl}/models`)
-    const described = await getJson<{ data?: Described[] }>(`${config.ai.baseUrl}/model/info`).catch(() => ({ data: [] }))
-    const found = discoverModels(listed.data ?? [], described.data ?? [])
+    described = await getJson<{ data?: Described[] }>(`${config.ai.baseUrl}/model/info`).then((r) => r.data ?? [], () => described)
+    const found = discoverModels(listed.data ?? [], described)
     if (found.models.length) {
       models.splice(0, models.length, ...found.models)
       discoveredDefault = found.defaultId
