@@ -1,3 +1,4 @@
+import sharp from 'sharp'
 import { config } from '../config.ts'
 import { billImage } from './llm.ts'
 
@@ -17,14 +18,45 @@ const workflow = (prompt: string, width: number, height: number, seed: number) =
   '10': { class_type: 'SaveImage', inputs: { images: ['9', 0], filename_prefix: 'ouroboros' } },
 })
 
+const spritePrompt = (subject: string) =>
+  `Pixel art style. A game sprite of ${subject}, clear silhouette, limited colour palette, plain white background, centered, no text, no shadow`
+
+const spriteWorkflow = (subject: string, seed: number) => ({
+  ...workflow(spritePrompt(subject), 1024, 1024, seed),
+  '11': { class_type: 'LoadBackgroundRemovalModel', inputs: { bg_removal_name: config.comfy.backgroundModel } },
+  '12': { class_type: 'RemoveBackground', inputs: { bg_removal_model: ['11', 0], image: ['9', 0] } },
+  '13': { class_type: 'ThresholdMask', inputs: { mask: ['12', 0], value: 0.5 } },
+  '14': { class_type: 'InvertMask', inputs: { mask: ['13', 0] } },
+  '15': { class_type: 'JoinImageWithAlpha', inputs: { image: ['9', 0], alpha: ['14', 0] } },
+  '10': { class_type: 'SaveImage', inputs: { images: ['15', 0], filename_prefix: 'ouroboros' } },
+})
+
+export const SPRITE_SIZES = [32, 64, 128]
+
+export async function pixelate(cutout: Buffer, size: number): Promise<Buffer> {
+  const trimmed = await sharp(cutout).trim().toBuffer()
+  const sprite = await sharp(trimmed).resize(size, size, { fit: 'contain', kernel: 'nearest', background: { r: 0, g: 0, b: 0, alpha: 0 } }).toBuffer()
+  return sharp(sprite).png({ palette: true, colours: 16, dither: 0 }).toBuffer()
+}
+
+export async function generateSprite(subject: string, size: number, signal: AbortSignal): Promise<Buffer> {
+  return pixelate(await render(spriteWorkflow(subject, randomSeed()), 1024, 1024, signal), size)
+}
+
+const randomSeed = () => Math.floor(Math.random() * 2 ** 31)
+
 const snap = (n: number) => Math.min(1536, Math.max(512, Math.round(n / 16) * 16))
 
 export async function generateImage(prompt: string, width: number, height: number, signal: AbortSignal): Promise<Buffer> {
+  return render(workflow(prompt, snap(width), snap(height), randomSeed()), snap(width), snap(height), signal)
+}
+
+async function render(graph: object, width: number, height: number, signal: AbortSignal): Promise<Buffer> {
   const base = config.comfy.url
   const res = await fetch(`${base}/prompt`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ prompt: workflow(prompt, snap(width), snap(height), Math.floor(Math.random() * 2 ** 31)) }),
+    body: JSON.stringify({ prompt: graph }),
     signal,
   })
   const queued = (await res.json()) as { prompt_id?: string; error?: { message?: string } }
@@ -43,7 +75,7 @@ export async function generateImage(prompt: string, width: number, height: numbe
     if (image) {
       const view = await fetch(`${base}/view?${new URLSearchParams(image)}`, { signal })
       const png = Buffer.from(await view.arrayBuffer())
-      await billImage(snap(width), snap(height)).catch((err: unknown) => console.warn('[images] billing failed:', (err as Error).message))
+      await billImage(width, height).catch((err: unknown) => console.warn('[images] billing failed:', (err as Error).message))
       return png
     }
   }
