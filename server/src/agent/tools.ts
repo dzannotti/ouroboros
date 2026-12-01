@@ -13,7 +13,7 @@ import * as backend from '../backend.ts'
 import * as browser from '../browser.ts'
 import { sql } from '../db.ts'
 import sharp from 'sharp'
-import { generateImage } from './images.ts'
+import { generateImage, generateSprite, SPRITE_SIZES } from './images.ts'
 import { complete } from './llm.ts'
 import { deepResearch } from './research.ts'
 
@@ -489,7 +489,7 @@ export const tools: Tool[] = [
   {
     name: 'generate_image',
     description:
-      'Generate a real image (photo or illustration) from a text prompt and save it into the project. Use it for hero images, feature/product photos, backgrounds and avatars instead of placeholder images. Save under src/assets/ (prefer .jpg) and import it in code as an ES module (import hero from "@/assets/hero.jpg"). Describe subject, style, lighting and composition; mention the aspect ratio. Takes ~10-30s per image, so generate only the images that matter (usually 1-4).',
+      'Generate a real image (photo or illustration) from a text prompt and save it into the project. Use it for hero images, feature/product photos, backgrounds and avatars instead of placeholder images. Save under src/assets/ (prefer .jpg) and import it in code as an ES module (import hero from "@/assets/hero.jpg"). Describe subject, style, lighting and composition; mention the aspect ratio. Takes ~10-30s per image, so generate only the images that matter (usually 1-4). For pixel art, sprites, game characters, animals and items, set sprite_size: you get a transparent PNG on a real pixel grid. Never draw these by hand in SVG, canvas or CSS. Prompt with the subject only (e.g. "a brown horse, side view, full body, standing") and show it enlarged with image-rendering: pixelated. Sprites are single pictures: separate calls do not match well enough for animation frames.',
     parameters: {
       type: 'object',
       properties: {
@@ -497,6 +497,7 @@ export const tools: Tool[] = [
         path: { type: 'string', description: 'e.g. src/assets/hero.jpg (.jpg recommended for photos, .png for graphics with transparency)' },
         width: { type: 'number', description: '512-1536, default 1024' },
         height: { type: 'number', description: '512-1536, default 1024' },
+        sprite_size: { type: 'number', enum: SPRITE_SIZES, description: 'Pixel art only: sprite width and height in pixels. Path must end with .png' },
       },
       required: ['prompt', 'path'],
     },
@@ -504,7 +505,12 @@ export const tools: Tool[] = [
     async run(args, ctx) {
       const { full, rel: p } = writable(ctx, str(args, 'path'))
       if (!/\.(jpe?g|png|webp)$/.test(p)) throw new ToolError('Image path must end with .jpg, .png or .webp')
-      const png = await generateImage(str(args, 'prompt'), Number(args.width) || 1024, Number(args.height) || 1024, ctx.signal)
+      const spriteSize = args.sprite_size === undefined ? undefined : Number(args.sprite_size)
+      if (spriteSize !== undefined && !SPRITE_SIZES.includes(spriteSize)) throw new ToolError(`sprite_size must be one of ${SPRITE_SIZES.join(', ')}`)
+      if (spriteSize !== undefined && !p.endsWith('.png')) throw new ToolError('A sprite path must end with .png')
+      const png = spriteSize === undefined
+        ? await generateImage(str(args, 'prompt'), Number(args.width) || 1024, Number(args.height) || 1024, ctx.signal)
+        : await generateSprite(str(args, 'prompt'), spriteSize, ctx.signal)
       const image = p.endsWith('.png') ? png : await (p.endsWith('.webp') ? sharp(png).webp({ quality: 82 }) : sharp(png).jpeg({ quality: 82, mozjpeg: true })).toBuffer()
       await mkdir(path.dirname(full), { recursive: true })
       await writeFile(full, image)

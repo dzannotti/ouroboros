@@ -78,7 +78,7 @@ The user wants to discuss and plan before building. Do NOT create, edit or delet
 
 export function systemPrompt(opts: { mode: ChatMode; firstTurn: boolean; instructions?: string; imageGeneration?: boolean; webSearch?: boolean }) {
   const images = opts.imageGeneration
-    ? '- Images: never leave placeholders. Use generate_image for the images that matter (hero, key features/products, about photo), saved as .jpg under src/assets, and import them as ES modules. Only if image generation fails, fall back to https://picsum.photos/seed/<word>/<w>/<h>. Always give meaningful alt text.'
+    ? '- Images: never leave placeholders. Use generate_image for the images that matter (hero, key features/products, about photo), saved as .jpg under src/assets, and import them as ES modules. For pixel art and game art (characters, animals, items), use generate_image with sprite_size and a .png path instead of drawing it in code. Only if image generation fails, fall back to https://picsum.photos/seed/<word>/<w>/<h>. Always give meaningful alt text.'
     : '- Images: use real stock photos via https://picsum.photos/seed/<descriptive-word>/<width>/<height> (stable per seed). Always give meaningful alt text.'
   const custom = opts.instructions?.trim() ? `\n\n# Project instructions from the user (always follow)\n${opts.instructions.trim()}` : ''
   const research = opts.webSearch
