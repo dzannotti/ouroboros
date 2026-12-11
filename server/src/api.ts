@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { Hono } from 'hono'
+import sharp from 'sharp'
 import { HTTPException } from 'hono/http-exception'
 import { streamSSE } from 'hono/streaming'
 import type { StyleChanges } from '../../shared/styles.ts'
@@ -37,6 +38,7 @@ api.use('*', auth)
 const RAW_TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', avif: 'image/avif', ico: 'image/x-icon', svg: 'image/svg+xml' }
 const MAX_UPLOAD = 10 * 1024 * 1024
 const IMAGE_EXT: Record<string, string> = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif' }
+const MAX_IMAGE_EDGE = 1536
 
 async function body<T>(c: { req: { json: () => Promise<unknown> } }): Promise<T> {
   try {
@@ -400,7 +402,11 @@ api.post('/projects/:id/uploads', async (c) => {
   const dir = path.join(config.dataDir, 'uploads', c.req.param('id'))
   await mkdir(dir, { recursive: true })
   const name = `${randomUUID()}.${ext}`
-  await writeFile(path.join(dir, name), new Uint8Array(await file.arrayBuffer()))
+  const original = new Uint8Array(await file.arrayBuffer())
+  const image = ext === 'gif' ? original : await sharp(original).rotate().resize(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, { fit: 'inside', withoutEnlargement: true }).toFormat((ext === 'jpg' ? 'jpeg' : ext) as 'jpeg' | 'png' | 'webp', { quality: 85 }).toBuffer().catch(() => {
+    throw new HTTPException(415, { message: 'The image could not be read' })
+  })
+  await writeFile(path.join(dir, name), image)
   return c.json({ url: `/api/projects/${c.req.param('id')}/uploads/${name}`, name: file.name }, 201)
 })
 
